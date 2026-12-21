@@ -21,6 +21,7 @@ def test_langgraph_workflow_compilation():
         "extract_requirements",
         "validate_requirements",
         "plan_risk_coverage",
+        "retrieve_context",
         "design_tests",
         "review_security",
         "generate_script",

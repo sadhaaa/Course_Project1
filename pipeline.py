@@ -26,6 +26,7 @@ from agents import (
     FailureAnalysisAgent
 )
 from engine import PlaywrightRunner
+from rag import KnowledgeBase
 
 logger = logging.getLogger("PipelineOrchestrator")
 
@@ -86,7 +87,7 @@ def build_traceability(requirements, test_cases, test_results):
 
 
 class AgenticQAPipeline:
-    def __init__(self, model_client=None):
+    def __init__(self, model_client=None, knowledge_base=None):
         self.req_extractor = RequirementExtractionAgent(model_client)
         self.req_validator = RequirementValidationAgent(model_client)
         self.risk_planner = RiskCoveragePlanningAgent(model_client)
@@ -95,6 +96,7 @@ class AgenticQAPipeline:
         self.script_generator = ScriptGenerationAgent(model_client)
         self.failure_analyzer = FailureAnalysisAgent(model_client)
         self.runner = PlaywrightRunner(timeout=config.TIMEOUT)
+        self._knowledge_base = knowledge_base
         self.status_callback = None
         self._compiled_graph = None
 
@@ -170,6 +172,50 @@ class AgenticQAPipeline:
             "testing_priorities": res.get("testing_priorities"),
             "risk_matrix": res.get("risk_matrix")
         }
+
+    def _get_knowledge_base(self) -> KnowledgeBase:
+        if self._knowledge_base is None:
+            self._knowledge_base = KnowledgeBase(config.VECTOR_DB_DIR)
+        return self._knowledge_base
+
+    @staticmethod
+    def _document_source(state: AgentState) -> str:
+        return (state.get("document_metadata") or {}).get("title") or "Custom SRS"
+
+    async def _node_retrieve_context(self, state: AgentState) -> Dict[str, Any]:
+        """RAG retrieval (first half of Stage 4): related requirements and past test cases per requirement.
+
+        Retrieval only improves the prompt, so any failure here is logged and the run goes on without it.
+        """
+        requirements = state.get("validated_requirements") or state.get("requirements") or []
+        if not config.RAG_ENABLED or not requirements:
+            return {"rag_context": {}}
+
+        def _index_and_retrieve():
+            kb = self._get_knowledge_base()
+            kb.add_requirements(requirements, self._document_source(state))
+            return kb.retrieve(requirements, config.RAG_TOP_K, config.RAG_MAX_DISTANCE)
+
+        try:
+            context = await asyncio.to_thread(_index_and_retrieve)
+        except Exception as e:
+            logger.warning(f"RAG retrieval unavailable, designing tests without it: {e}")
+            return {"rag_context": {}}
+        logger.info(f"RAG: retrieved {sum(len(c['related_requirements']) for c in context.values())} related requirement(s) "
+                    f"and {sum(len(c['past_test_cases']) for c in context.values())} past test case(s)")
+        return {"rag_context": context}
+
+    def _remember_test_cases(self, state: AgentState) -> None:
+        """Index this run's approved test cases so later runs can retrieve them."""
+        cases = state.get("approved_test_cases") or []
+        if not config.RAG_ENABLED or not cases:
+            return
+        try:
+            requirements = state.get("validated_requirements") or state.get("requirements") or []
+            stored = self._get_knowledge_base().add_test_cases(cases, requirements, self._document_source(state))
+            logger.info(f"RAG: stored {stored} approved test case(s) for future runs")
+        except Exception as e:
+            logger.warning(f"RAG: could not store test cases: {e}")
 
     async def _node_design_tests(self, state: AgentState) -> Dict[str, Any]:
         """Stage 4: Design structured test cases with BDD/Gherkin and DOM element grounding."""
@@ -339,6 +385,7 @@ class AgenticQAPipeline:
         }
         merged_state = {**state, **updates}
         self.save_results(merged_state)
+        await asyncio.to_thread(self._remember_test_cases, merged_state)
         logger.info("============================================================")
         logger.info(f"🏁 PIPELINE RUN COMPLETED. Final Status: {final_results['status']}")
         logger.info("============================================================")
@@ -357,6 +404,7 @@ class AgenticQAPipeline:
         workflow.add_node("extract_requirements", self._node_extract_requirements)
         workflow.add_node("validate_requirements", self._node_validate_requirements)
         workflow.add_node("plan_risk_coverage", self._node_plan_risk_coverage)
+        workflow.add_node("retrieve_context", self._node_retrieve_context)
         workflow.add_node("design_tests", self._node_design_tests)
         workflow.add_node("review_security", self._node_review_security)
         workflow.add_node("generate_script", self._node_generate_script)
@@ -372,7 +420,8 @@ class AgenticQAPipeline:
         })
         workflow.add_edge("extract_requirements", "validate_requirements")
         workflow.add_edge("validate_requirements", "plan_risk_coverage")
-        workflow.add_edge("plan_risk_coverage", "design_tests")
+        workflow.add_edge("plan_risk_coverage", "retrieve_context")
+        workflow.add_edge("retrieve_context", "design_tests")
         workflow.add_edge("design_tests", "review_security")
         workflow.add_edge("review_security", "generate_script")
         workflow.add_edge("generate_script", "execute_playwright")

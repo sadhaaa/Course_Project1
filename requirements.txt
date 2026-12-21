@@ -11,3 +11,4 @@ pytest-asyncio>=0.23.0
 aiofiles>=23.2.0
 requests>=2.32.0
 plotly>=5.18.0
+tokenizers==0.21.1

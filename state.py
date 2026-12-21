@@ -22,6 +22,9 @@ class AgentState(TypedDict, total=False):
     testing_priorities: Optional[List[Dict[str, Any]]]
     risk_matrix: Optional[List[Dict[str, Any]]]
     
+    # RAG: {requirement_id: related requirements and past test cases} from the vector store
+    rag_context: Optional[Dict[str, Any]]
+
     # Test Design & Review
     test_cases: List[Dict[str, Any]]
     approved_test_cases: Optional[List[Dict[str, Any]]]
@@ -85,6 +88,7 @@ def create_initial_state(srs_text: str, target_url: str = "", metadata: Optional
         "high_risk_areas": [],
         "testing_priorities": [],
         "risk_matrix": [],
+        "rag_context": {},
         "test_cases": [],
         "approved_test_cases": [],
         "gherkin_scenarios": [],

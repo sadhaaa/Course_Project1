@@ -12,3 +12,5 @@ from config import config
 @pytest.fixture(autouse=True)
 def no_real_llm_calls(monkeypatch):
     monkeypatch.setattr(config, "provider_available", lambda provider: False)
+    # Tests that exercise retrieval turn it on with an offline embedder and a temporary store.
+    monkeypatch.setattr(config, "RAG_ENABLED", False)

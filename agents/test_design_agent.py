@@ -24,6 +24,7 @@ Test case schema:
 import json
 import re
 from state import AgentState
+from rag import format_context
 from .base_agent import BaseAgent
 from typing import List, Dict, Any, Optional
 
@@ -537,7 +538,7 @@ Rules:
 - Do not invent exact UI wording. Use "assertions" with keyword lists instead.
 - Allowed assertion types: error_shown (value: list of keywords), no_error_shown, text_visible (value: str),
   url_contains (value: str), authenticated, not_authenticated, no_server_error, no_dialog.
-{getattr(self, "_grounding", "")}
+{getattr(self, "_grounding", "")}{format_context(getattr(self, "_rag_context", {}), [r.get("id") for r in chunk])}
 Return ONLY a JSON array. Each object:
 {{"title": str, "type": "Positive|Negative|Boundary|Security", "technique": str, "requirement_id": str, "tier": 1|2|3,
   "preconditions": str, "test_data": {{...}}, "steps": [str], "expected_result": str,
@@ -566,6 +567,9 @@ Return ONLY a JSON array. Each object:
         self._grounding = self._grounding_text(state.get("target_profile") or {}, state.get("target_url", ""))
         if self._grounding:
             self.log_info("Grounding test design in the live DOM of the target")
+        self._rag_context = state.get("rag_context") or {}
+        if self._rag_context:
+            self.log_info(f"Grounding test design in retrieved context for {len(self._rag_context)} requirement(s)")
 
         all_cases: List[Dict[str, Any]] = []
         dropped = 0

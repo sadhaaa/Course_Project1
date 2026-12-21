@@ -89,10 +89,16 @@ class Config:
     TIMEOUT = int(os.getenv("TIMEOUT", "5000"))
     MAX_RETRIES = int(os.getenv("MAX_RETRIES", "3"))
     
+    # Retrieval-augmented test design (rag/): neighbours per requirement and the cosine distance cut-off
+    RAG_ENABLED = os.getenv("RAG_ENABLED", "true").lower() == "true"
+    RAG_TOP_K = int(os.getenv("RAG_TOP_K", "3"))
+    RAG_MAX_DISTANCE = float(os.getenv("RAG_MAX_DISTANCE", "0.6"))
+
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
     LOGS_DIR = os.path.join(BASE_DIR, "logs")
     DATA_DIR = os.path.join(BASE_DIR, "data")
     SAMPLES_DIR = os.path.join(BASE_DIR, "samples")
+    VECTOR_DB_DIR = os.path.join(DATA_DIR, "vector_db")
     
     # PURE Dataset Directories
     PURE_DATA_DIR = os.path.join(DATA_DIR, "pure")
